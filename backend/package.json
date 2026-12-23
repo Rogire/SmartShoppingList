@@ -1,0 +1,25 @@
+{
+  "name": "backend",
+  "version": "1.0.0",
+  "description": "API de extração de produtos para o Smart Shopping List",
+  "type": "module",
+  "main": "server.ts",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node server.ts",
+    "dev": "node --experimental-strip-types --watch server.ts",
+    "test": "node --experimental-strip-types --test test/*.test.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^4.22.3",
+    "zod": "^4.6.7"
+  }
+}

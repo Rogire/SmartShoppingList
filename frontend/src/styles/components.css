@@ -292,6 +292,30 @@
   font-size: 0.9rem;
 }
 
+.ViewList-requiresLogin {
+  width: 100%;
+  max-width: 34rem;
+  margin: 0;
+  padding: 0.9rem 1rem;
+  border-radius: 0.9rem;
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.ViewList-requiresLogin p {
+  margin: 0 0 0.5rem;
+}
+
+.ViewList-requiresLogin p:last-child {
+  margin-bottom: 0;
+}
+
+.ViewList-requiresLogin a {
+  color: #2f6fb2;
+  font-weight: 600;
+}
+
 .AddItemForm {
   display: flex;
   align-items: center;

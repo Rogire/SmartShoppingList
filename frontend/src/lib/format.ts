@@ -22,9 +22,6 @@ export function formatRelativeTime(iso: string): string {
   return `há ${days} dias`
 }
 
-/**
- * Accepts "12,90", "12.90", "1.234,56" and "R$ 12,90".
- */
 export function parsePrice(value: string): number {
   let cleaned = value.trim().replace(/[^\d.,-]/g, '')
   if (!cleaned) return Number.NaN

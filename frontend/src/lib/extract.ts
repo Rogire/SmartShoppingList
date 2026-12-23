@@ -1,43 +1,11 @@
-export interface ExtractedProduct {
-  title: string
-  store: string
-  price: number
-  imageUrl?: string
-}
+import type { ExtractedProduct, ProductSuggestion } from '../types/types'
+import { extractProduct as extractProductFromApi } from '../services/api'
 
-export interface ProductSuggestion {
-  title: string
-  store: string
-  price: string
-}
 
-const API_URL = import.meta.env.VITE_API_URL as string | undefined
-
-/**
- * Calls the backend extraction endpoint when it is configured.
- * Until the backend exists this returns null and the form falls back to
- * manual entry (the link is still saved with the item).
- */
 export async function extractProduct(url: string): Promise<ExtractedProduct | null> {
-  if (!API_URL) return null
-
   try {
-    const response = await fetch(`${API_URL}/api/extract`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url }),
-    })
-
-    if (!response.ok) return null
-
-    const data = (await response.json()) as Partial<ExtractedProduct>
-    if (
-      !data.title ||
-      typeof data.price !== 'number' ||
-      !Number.isFinite(data.price)
-    ) {
-      return null
-    }
+    const data = await extractProductFromApi(url)
+    if (!data) return null
 
     return {
       title: data.title,
@@ -51,13 +19,9 @@ export async function extractProduct(url: string): Promise<ExtractedProduct | nu
 }
 
 export function isExtractionConfigured(): boolean {
-  return Boolean(API_URL)
+  return true
 }
 
-/**
- * Builds a starting point for manual entry from a URL, so the user does not
- * have to fill every field when the extraction is unavailable or fails.
- */
 export function suggestFromUrl(url: string): ProductSuggestion {
   try {
     const parsed = new URL(url)

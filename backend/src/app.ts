@@ -15,13 +15,46 @@ import {
   updateItem,
   updateList,
 } from './db.ts'
-import { extractFromUrl, type ExtractedProduct } from './extract.ts'
+import { canonicalizeUrl } from './canonical.ts'
+import {
+  type ExtractedProduct,
+  type ExtractionResult,
+} from './extract.ts'
+import { createAuthenticatedExtractor } from './browser.ts'
 import { parsePrice } from './price.ts'
 import { safeHttpUrl } from './url.ts'
 
 export interface AppOptions {
   dbPath?: string
-  extract?: typeof extractFromUrl
+  extract?: ExtractionAdapter
+}
+
+export type ExtractionAdapter = (
+  url: string,
+) => Promise<ExtractionResult | ExtractedProduct | null>
+
+function normalizeExtractionResult(
+  result: ExtractionResult | ExtractedProduct | null,
+): ExtractionResult {
+  if (!result) {
+    return {
+      status: 'failed',
+      product: null,
+      reason: 'no_price',
+      message: 'Não foi possível extrair o produto da URL informada.',
+      warnings: [],
+    }
+  }
+
+  if ('status' in result && 'product' in result) {
+    return result
+  }
+
+  return {
+    status: 'success',
+    product: result,
+    warnings: result.warnings,
+  }
 }
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string }
@@ -275,7 +308,7 @@ function parseItemBody(
 export function createApp(options: AppOptions = {}): Express {
   const dbPath = options.dbPath
   const database = openDatabase(dbPath)
-  const extract = options.extract ?? extractFromUrl
+  const extract = options.extract ?? createAuthenticatedExtractor()
   const app = express()
 
   app.use(cors())
@@ -304,89 +337,144 @@ export function createApp(options: AppOptions = {}): Express {
     }
 
     try {
-      const product: ExtractedProduct | null = await extract(safe.href)
+          const normalized = normalizeExtractionResult(await extract(safe.href))
 
-      if (!product) {
-        response.status(422).json({
-          error: 'Não foi possível extrair o produto da URL informada.',
-          url: safe.href,
-        })
-        return
-      }
+          if (!normalized.product) {
+            logExtraction(
+              {
+                url: safe.href,
+                status: 'error',
+                error: normalized.message ?? 'Não foi possível extrair o produto.',
+              },
+              dbPath,
+            )
 
-      const warnings = JSON.stringify(product.warnings ?? [])
-      const currency = product.currency ?? 'BRL'
-      const store = product.store ?? 'Loja'
-      const source = product.source ?? 'unknown'
-      const confidence = product.confidence ?? 0.5
-      const existing = database
-        .prepare('SELECT id FROM extracted_products WHERE url = ?')
-        .get(safe.href)
+            response.status(422).json({
+              error: normalized.message ?? 'Não foi possível extrair o produto da URL informada.',
+              url: safe.href,
+              status: normalized.status,
+              reason: normalized.reason,
+              finalUrl: normalized.finalUrl,
+              canonicalUrl: normalized.canonicalUrl,
+              site: normalized.site,
+              requiresManual: true,
+              warnings: normalized.warnings,
+            })
+            return
+          }
 
-      if (existing) {
-        database
-          .prepare(
-            `UPDATE extracted_products
-             SET title = ?, store = ?, price = ?, currency = ?,
-                 image_url = ?, source = ?, confidence = ?, warnings = ?,
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE url = ?`,
-          )
-          .run(
-            product.title,
-            store,
-            product.price,
-            currency,
-            product.imageUrl ?? null,
+          const product = normalized.product
+          const canonical = canonicalizeUrl(product.canonicalUrl ?? safe.href)
+          const site = product.site ?? normalized.site ?? canonical.site
+          const sourceId = canonical.sourceId
+          const warnings = JSON.stringify(product.warnings ?? [])
+          const currency = product.currency ?? 'BRL'
+          const store = product.store ?? 'Loja'
+          const source = product.source ?? 'unknown'
+          const confidence = product.confidence ?? 0.5
+          const existing = database
+            .prepare(
+              'SELECT id FROM extracted_products WHERE canonical_url = ? OR url = ?',
+            )
+            .get(canonical.url, safe.href)
+
+          if (existing) {
+            database
+              .prepare(
+                `UPDATE extracted_products
+                 SET title = ?, store = ?, price = ?, currency = ?,
+                     image_url = ?, canonical_url = ?, site = ?, source_id = ?,
+                     source = ?, confidence = ?, warnings = ?,
+                     updated_at = CURRENT_TIMESTAMP
+                 WHERE id = ?`,
+              )
+              .run(
+                product.title,
+                store,
+                product.price,
+                currency,
+                product.imageUrl ?? null,
+                canonical.url,
+                site ?? null,
+                sourceId,
+                source,
+                confidence,
+                warnings,
+                (existing as { id: number }).id,
+              )
+          } else {
+            database
+              .prepare(
+                `INSERT INTO extracted_products
+                  (title, store, price, currency, image_url, url, canonical_url,
+                   site, source_id, source, confidence, warnings)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              )
+              .run(
+                product.title,
+                store,
+                product.price,
+                currency,
+                product.imageUrl ?? null,
+                safe.href,
+                canonical.url,
+                site ?? null,
+                sourceId,
+                source,
+                confidence,
+                warnings,
+              )
+          }
+
+          logExtraction({
+            url: safe.href,
+            result: JSON.stringify({
+              ...product,
+              url: safe.href,
+              finalUrl: product.finalUrl ?? safe.href,
+              canonicalUrl: canonical.url,
+              site,
+              sourceId,
+            }),
             source,
             confidence,
-            warnings,
-            safe.href,
+            status: 'success',
+          },
+          dbPath,
           )
-      } else {
-        database
-          .prepare(
-            `INSERT INTO extracted_products
-              (title, store, price, currency, image_url, url, source,
-               confidence, warnings)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          )
-          .run(
-            product.title,
-            store,
-            product.price,
-            currency,
-            product.imageUrl ?? null,
-            safe.href,
-            source,
-            confidence,
-            warnings,
-          )
-      }
 
-      logExtraction({
-        url: safe.href,
-        result: JSON.stringify(product),
-        source,
-        confidence,
-        status: 'success',
-      },
-      dbPath,
-    )
-
-      response.status(existing ? 200 : 201).json({
-        ...product,
-        url: safe.href,
-      })
-    } catch (error) {
-      console.error('Failed to extract product', error)
-      response.status(500).json({ error: 'Erro interno ao extrair o produto.' })
-    }
+          response.status(existing ? 200 : 201).json({
+            ...product,
+            url: safe.href,
+            finalUrl: product.finalUrl ?? safe.href,
+            canonicalUrl: canonical.url,
+            site,
+            sourceId,
+            status: 'success',
+            requiresManual: false,
+            warnings: product.warnings ?? [],
+          })
+        } catch (error) {
+          console.error('Failed to extract product', error)
+          response.status(500).json({ error: 'Erro interno ao extrair o produto.' })
+        }
   })
 
-  app.get('/api/lists', (_request, response) => {
+  app.get('/api/lists', (request, response) => {
+    const includeItems = request.query.include === 'items'
     const lists = getAllLists(dbPath)
-    response.json(lists)
+
+    if (!includeItems) {
+      response.json(lists)
+      return
+    }
+
+    response.json(
+      lists.map((list) => ({
+        ...list,
+        items: getItemsByList(list.id, dbPath),
+      })),
+    )
   })
 
   app.post('/api/lists', (request, response) => {

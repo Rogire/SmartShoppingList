@@ -17,6 +17,54 @@ export const defaultDatabasePath = process.env.DB_PATH
 const memoryDatabases = new Map<string, DatabaseSync>()
 const sharedDatabases = new WeakSet<DatabaseSync>()
 
+function tableExists(database: DatabaseSync, table: string): boolean {
+  return (
+    database
+      .prepare(
+        `SELECT 1
+         FROM sqlite_master
+         WHERE type = 'table' AND name = ?`,
+      )
+      .get(table) !== undefined
+  )
+}
+
+function ensureExtractedProductColumns(database: DatabaseSync): void {
+  if (!tableExists(database, 'extracted_products')) {
+    return
+  }
+
+  const columns = new Set(
+    (
+      database.prepare('PRAGMA table_info(extracted_products)').all() as {
+        name: string
+      }[]
+    ).map((column) => column.name),
+  )
+
+  if (!columns.has('canonical_url')) {
+    database.exec('ALTER TABLE extracted_products ADD COLUMN canonical_url TEXT')
+  }
+  if (!columns.has('site')) {
+    database.exec('ALTER TABLE extracted_products ADD COLUMN site TEXT')
+  }
+  if (!columns.has('source_id')) {
+    database.exec('ALTER TABLE extracted_products ADD COLUMN source_id TEXT')
+  }
+
+  database.exec(
+    'CREATE INDEX IF NOT EXISTS idx_extracted_products_canonical_url ON extracted_products (canonical_url)',
+  )
+}
+
+function initializeSchema(database: DatabaseSync): void {
+  // Legacy databases may have the table without the newer columns. The schema
+  // also creates an index on canonical_url, so the columns must exist first.
+  ensureExtractedProductColumns(database)
+  database.exec(schemaSql)
+  ensureExtractedProductColumns(database)
+}
+
 function openMemoryDatabase(): DatabaseSync {
   const existing = memoryDatabases.get(':memory:')
   if (existing) {
@@ -26,7 +74,7 @@ function openMemoryDatabase(): DatabaseSync {
   const database = new DatabaseSync(':memory:')
   database.exec('PRAGMA foreign_keys = ON')
   database.exec('PRAGMA busy_timeout = 5000')
-  database.exec(schemaSql)
+  initializeSchema(database)
   memoryDatabases.set(':memory:', database)
   sharedDatabases.add(database)
   return database
@@ -45,7 +93,7 @@ export function openDatabase(dbPath: string = defaultDatabasePath) {
   const database = new DatabaseSync(resolvedPath)
   database.exec('PRAGMA foreign_keys = ON')
   database.exec('PRAGMA busy_timeout = 5000')
-  database.exec(schemaSql)
+  initializeSchema(database)
 
   return database
 }

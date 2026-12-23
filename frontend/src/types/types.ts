@@ -24,3 +24,16 @@ export interface NewItemInput {
   imageUrl?: string
   url?: string
 }
+
+export interface ExtractedProduct {
+  title: string
+  store: string
+  price: number
+  imageUrl?: string
+}
+
+export interface ProductSuggestion {
+  title: string
+  store: string
+  price: string
+}

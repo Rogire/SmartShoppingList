@@ -1,10 +1,10 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import ListItem from './ListItem'
+import { isExtractionConfigured, suggestFromUrl } from '../lib/extract'
 import {
-  extractProduct,
-  isExtractionConfigured,
-  suggestFromUrl,
-} from '../lib/extract'
+  extractProductOutcome,
+  type ApiExtractionOutcome,
+} from '../services/api'
 import { formatBRL, formatDate, parsePrice } from '../lib/format'
 import type { ViewListProps } from '../types/props'
 import '../styles/components.css'
@@ -26,6 +26,7 @@ export default function ViewList({
   const [manual, setManual] = useState<ManualItem | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [outcome, setOutcome] = useState<ApiExtractionOutcome | null>(null)
 
   const total = useMemo(
     () => list.items.reduce((sum, item) => sum + item.price, 0),
@@ -34,6 +35,7 @@ export default function ViewList({
 
   const startManual = (link: string) => {
     setUrl('')
+    setOutcome(null)
     setManual({ ...suggestFromUrl(link), url: link })
   }
 
@@ -50,18 +52,26 @@ export default function ViewList({
     setError('')
 
     try {
-      const extracted = await extractProduct(link)
+      const extracted = await extractProductOutcome(link)
 
-      if (extracted) {
+      if (extracted.status === 'success') {
         onAddItem(list.id, {
-          title: extracted.title,
-          store: extracted.store,
-          price: extracted.price,
-          imageUrl: extracted.imageUrl,
+          title: extracted.product.title,
+          store: extracted.product.store,
+          price: extracted.product.price,
+          imageUrl: extracted.product.imageUrl,
           url: link,
         })
         setUrl('')
         setManual(null)
+        setOutcome(null)
+        return
+      }
+
+      setOutcome(extracted)
+
+      if (extracted.status === 'requires_login') {
+        setError('Faça login para continuar.')
         return
       }
 
@@ -209,6 +219,23 @@ export default function ViewList({
       </div>
 
       {error && <p className="ViewList-error" role="alert">{error}</p>}
+
+      {outcome?.status === 'requires_login' && (
+        <div className="ViewList-requiresLogin" role="status">
+          <p>{outcome.message}</p>
+          {outcome.finalUrl && (
+            <p>
+              <a href={outcome.finalUrl} rel="noreferrer" target="_blank">
+                Abrir a página de verificação
+              </a>
+            </p>
+          )}
+          <p>
+            Depois de concluir o login na janela do navegador, a extração
+            retoma automaticamente. Se não retomar, adicione o link novamente.
+          </p>
+        </div>
+      )}
 
       {renderForm()}
     </section>

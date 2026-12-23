@@ -8,12 +8,18 @@ CREATE TABLE IF NOT EXISTS extracted_products (
   currency TEXT NOT NULL DEFAULT 'BRL',
   image_url TEXT,
   url TEXT NOT NULL UNIQUE,
+  canonical_url TEXT,
+  site TEXT,
+  source_id TEXT,
   source TEXT NOT NULL,
   confidence REAL NOT NULL DEFAULT 0.5,
   warnings TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE INDEX IF NOT EXISTS idx_extracted_products_canonical_url
+  ON extracted_products (canonical_url);
 
 CREATE INDEX IF NOT EXISTS idx_extracted_products_created_at
   ON extracted_products (created_at DESC);

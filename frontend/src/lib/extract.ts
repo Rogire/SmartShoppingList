@@ -5,6 +5,12 @@ export interface ExtractedProduct {
   imageUrl?: string
 }
 
+export interface ProductSuggestion {
+  title: string
+  store: string
+  price: string
+}
+
 const API_URL = import.meta.env.VITE_API_URL as string | undefined
 
 /**
@@ -41,5 +47,30 @@ export async function extractProduct(url: string): Promise<ExtractedProduct | nu
     }
   } catch {
     return null
+  }
+}
+
+export function isExtractionConfigured(): boolean {
+  return Boolean(API_URL)
+}
+
+/**
+ * Builds a starting point for manual entry from a URL, so the user does not
+ * have to fill every field when the extraction is unavailable or fails.
+ */
+export function suggestFromUrl(url: string): ProductSuggestion {
+  try {
+    const parsed = new URL(url)
+    const segments = parsed.pathname.split('/').filter(Boolean)
+    const last = decodeURIComponent(segments[segments.length - 1] ?? '')
+    const title = last.replace(/[-_+]+/g, ' ').trim() || parsed.hostname
+
+    return {
+      title,
+      store: parsed.hostname.replace(/^www\./, ''),
+      price: '',
+    }
+  } catch {
+    return { title: '', store: '', price: '' }
   }
 }

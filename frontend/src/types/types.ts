@@ -9,11 +9,6 @@ export interface ShoppingItem {
   updatedAt: string
 }
 
-export interface ButtonProps{
-  text: string
-  action
-}
-
 export interface ShoppingList {
   id: string
   imageUrl?:string

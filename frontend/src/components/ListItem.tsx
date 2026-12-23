@@ -1,28 +1,54 @@
-import type { ShoppingItem } from "../types/types";
-import "../styles/components.css"
+import type { ShoppingItem } from '../types/types'
+import ProductImage from './ProductImage'
+import { formatBRL, formatRelativeTime } from '../lib/format'
 
-const ListItem: React.FC<ShoppingItem> = (props) => {
-  
-  return (
-    <div className="ListItem">
-      <a href={props.url}>
-        <div>
-          <img src={props.imageUrl} alt="" />
-          <div className="column">
-            <p className="btxt">`${props.title}`</p>
-            <p className="stxt">`${props.store}`</p>  
-          </div>    
-        </div>
-        <div>
-          <div className="column">
-            <p className="btxt">`${props.price}`</p>
-            <p className="stxt">`${props.updatedAt}`</p>
-          </div>
-        </div>
-      </a>
-    </div>
-  )
+interface ListItemProps {
+  item: ShoppingItem
+  onRemove?: (itemId: string) => void
 }
 
-
-export default ListItem;
+export default function ListItem({ item, onRemove }: ListItemProps) {
+  return (
+    <li className={`ListItem${onRemove ? ' ListItem--removable' : ''}`}>
+      <ProductImage
+        src={item.imageUrl}
+        alt={item.title}
+        title={item.title}
+        className="ListItem-image"
+      />
+      <div className="ListItem-content">
+        {item.url ? (
+          <a
+            className="ListItem-title"
+            href={item.url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {item.title}
+          </a>
+        ) : (
+          <span className="ListItem-title">{item.title}</span>
+        )}
+        <span className="ListItem-store">
+          {item.store || 'Loja não informada'}
+        </span>
+      </div>
+      <div className="ListItem-meta">
+        <span className="ListItem-price">{formatBRL(item.price)}</span>
+        <span className="ListItem-updated">
+          {formatRelativeTime(item.updatedAt)}
+        </span>
+      </div>
+      {onRemove && (
+        <button
+          type="button"
+          className="ListItem-remove"
+          onClick={() => onRemove(item.id)}
+          aria-label={`Remover ${item.title}`}
+        >
+          ×
+        </button>
+      )}
+    </li>
+  )
+}

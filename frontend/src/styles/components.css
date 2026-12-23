@@ -1,78 +1,523 @@
 @import "tailwindcss";
 
-div.ListItem{
-    background-color: var(--color-mint);
-    display: flex;
-    flex-direction: row;
-    justify-content: space-between;
+/* ------------------------------------------------------------------------- */
+/* List item (right column)                                                  */
+/* ------------------------------------------------------------------------- */
+
+.ListItem {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.75rem;
+  background: var(--color-mint-soft);
+  border-radius: 1rem;
+  list-style: none;
+  position: relative;
+  transition: background-color 150ms ease;
 }
 
-div.SelectionItem{
-    background-color: var(--color-gray-400);
-    display: flex;
-    flex-direction: row;
-    justify-content: space-between;
-    align-items: center;
+.ListItem:hover {
+  background: #c9eecb;
 }
 
-div.ViewList{
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-}
-div.ViewList > div.info{
-    display: flex;
-    flex-direction: row;
-    justify-content: space-between;
-}
-div.column{
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
+.ListItem-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
 }
 
-div.Button{
-    border-radius: 50%;
-    margin-bottom: 1%;
-    height: 5em;
-    width:  5em;
-    justify-content: center;
-    align-items: center;
-    background-color:var(--color-coral);
+.ListItem-title {
+  overflow: hidden;
+  color: var(--color-text);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-div.Button-active{
-    border-radius: 1em;
-    max-height: 5em;
-    min-width:  30em;
-    max-width: 50%;
-    justify-content: space-between;
-    background-color:var(--color-coral);
+.ListItem-title:hover {
+  text-decoration: underline;
 }
-input.btn-input{
-    background-color: transparent;
-    border: none;
-    width: 80%;
-    height: 5em;
+
+.ListItem-store {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-button{
-    background-color: #fff;
-    border: none;
-    border-radius: 35%;
-    padding: 3%;
-    margin: 1%;
+
+.ListItem-meta {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.15rem;
 }
-button::active{
-    background-color: gray;
+
+.ListItem-price {
+  white-space: nowrap;
+  font-weight: 700;
 }
-p.btxt{
-    font-size: 1em;
-    font-weight: bold;
+
+.ListItem-updated {
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
 }
-p.stxt{
-    font-size: 0.5em;
-    font-weight:lighter;
-    color: gray;
+
+.ListItem--removable .ListItem-meta {
+  padding-right: 1.75rem;
+}
+
+.ListItem-remove {
+  position: absolute;
+  top: 50%;
+  right: 0.4rem;
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--color-text);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 150ms ease, background-color 150ms ease;
+}
+
+.ListItem:hover .ListItem-remove,
+.ListItem-remove:focus-visible {
+  opacity: 1;
+}
+
+.ListItem-remove:hover {
+  background: #fff;
+}
+
+.SelectionItem {
+  position: relative;
+  width: 100%;
+  padding: 0.5rem;
+  background: var(--color-card);
+  border-radius: 1rem;
+  list-style: none;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.SelectionItem-selected {
+  background: var(--color-sage);
+  color: #202a24;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.45);
+}
+
+.SelectionItem-main {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.25rem;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.SelectionItem-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.SelectionItem-total {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.SelectionItem--removable .SelectionItem-total {
+  padding-right: 1.75rem;
+}
+
+.SelectionItem-remove {
+  position: absolute;
+  top: 50%;
+  right: 0.4rem;
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--color-text);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 150ms ease, background-color 150ms ease;
+}
+
+.SelectionItem:hover .SelectionItem-remove,
+.SelectionItem-remove:focus-visible {
+  opacity: 1;
+}
+
+.SelectionItem-remove:hover {
+  background: #fff;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Shared image placeholder                                                  */
+/* ------------------------------------------------------------------------- */
+
+.product-image {
+  flex: 0 0 auto;
+  display: block;
+  width: 72px;
+  height: 72px;
+  border-radius: 0.75rem;
+  background: var(--color-thumbnail);
+  object-fit: cover;
+}
+
+.product-image--fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-thumbnail);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  user-select: none;
+}
+
+.ListItem-image {
+  width: 72px;
+  height: 72px;
+  border-radius: 0.75rem;
+}
+
+.SelectionItem-image {
+  width: 48px;
+  height: 48px;
+  border-radius: 0.5rem;
+}
+
+.ViewList {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+  padding: 1.5rem;
+  background: var(--color-cream);
+  border-radius: 1.5rem;
+  box-sizing: border-box;
+}
+
+.ViewList-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+}
+
+.ViewList-header h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 1.6rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ViewList-header span {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.ViewList-items {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ViewList-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.9rem 1.25rem;
+  background: var(--color-ink);
+  border-radius: 1rem;
+  font-size: 1rem;
+}
+
+.ViewList-total strong {
+  font-size: 1.35rem;
+}
+
+.ViewList-empty {
+  width: 100%;
+  margin: 0;
+  padding: 1.5rem;
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.55);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.ViewList-error {
+  width: 100%;
+  margin: 0;
+  color: #a33a32;
+  font-size: 0.9rem;
+}
+
+.AddItemForm {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  max-width: 34rem;
+  padding: 0.5rem;
+  background: var(--color-coral);
+  border-radius: 999px;
+  color: #26302b;
+  box-sizing: border-box;
+}
+
+.AddItemForm-input {
+  flex: 1;
+  min-width: 0;
+  height: 2.75rem;
+  padding: 0 0.75rem;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.AddItemForm-input::placeholder {
+  color: rgba(38, 48, 43, 0.7);
+}
+
+.AddItemForm-input:focus {
+  outline: none;
+}
+
+.AddItemForm-button {
+  flex: 0 0 auto;
+  height: 2.75rem;
+
+  padding: 0 1.25rem;
+  border: none;
+  border-radius: 0.75rem;
+  background: #fff;
+  color: var(--color-sage);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.AddItemForm-button:disabled {
+  opacity: 0.7;
+  cursor: wait;
+  
+}
+
+.ManualForm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 34rem;
+  padding: 1rem;
+  background: var(--color-card);
+  border-radius: 1rem;
+  box-sizing: border-box;
+}
+
+.ManualForm h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.ManualForm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.5rem;
+}
+
+.ManualForm label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.ManualForm input {
+  height: 2.25rem;
+  padding: 0 0.65rem;
+  border: 1px solid #c9d2cb;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #26302b;
+  font: inherit;
+  font-weight: 400;
+}
+
+.ManualForm input:focus {
+  outline: 2px solid var(--color-coral);
+  outline-offset: 1px;
+}
+
+.ManualForm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.Button-save,
+.Button-cancel {
+  height: 2.25rem;
+  padding: 0 1rem;
+  border: none;
+  border-radius: 0.5rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.Button-save {
+  background: var(--color-coral);
+  color: #26302b;
+}
+
+.Button-cancel {
+  background: #e6e9e5;
+  color: #26302b;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Add list                                                                  */
+/* ------------------------------------------------------------------------- */
+
+.Button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 5em;
+  height: 5em;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--color-coral);
+  color: #fff;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+
+.Button:hover {
+  background: #f7936a;
+}
+
+.Button:active {
+  transform: scale(0.97);
+}
+
+.Button-active {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-width: 18rem;
+  max-width: 100%;
+  padding: 0.5rem;
+  background: var(--color-coral);
+  border-radius: 999px;
+  color: #26302b;
+  box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.12);
+  box-sizing: border-box;
+}
+
+.Button-active input {
+  flex: 1;
+  min-width: 0;
+  height: 2.75rem;
+  padding: 0 0.75rem;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.Button-active input::placeholder {
+  color: rgba(38, 48, 43, 0.7);
+}
+
+.Button-active input:focus {
+  outline: none;
+}
+
+.Button-active button {
+  flex: 0 0 auto;
+  height: 2.75rem;
+  padding: 0 1rem;
+  border: none;
+  border-radius: 0.75rem;
+  background: #fff;
+  color: var(--color-sage);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.Button-error {
+  width: 100%;
+  margin: 0;
+  color: #7a2b24;
+  font-size: 0.8rem;
+}
+
+.info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+@media (hover: none) {
+  .ListItem-remove,
+  .SelectionItem-remove {
+    opacity: 1;
+  }
 }

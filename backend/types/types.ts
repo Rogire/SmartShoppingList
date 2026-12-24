@@ -15,6 +15,21 @@ export type ExtractionReason =
   | 'login_required'
   | 'captcha'
 
+/** Estratégia de cascata usada na extração (ver src/policy.ts). */
+export type ExtractionStrategy = 'static-first' | 'browser-first'
+
+/** Estado de um job de extração assíncrono (a UI não fica presa à janela). */
+export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
+
+export interface ExtractJob {
+  id: string
+  url: string
+  status: JobStatus
+  createdAt: number
+  finishedAt?: number
+  result?: ExtractionResult
+}
+
 export interface ExtractedProduct {
   title: string
   store: string

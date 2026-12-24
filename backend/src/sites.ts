@@ -69,6 +69,19 @@ function isTrackingParam(name: string): boolean {
   )
 }
 
+const MARKETPLACE_STORE_NAMES: Record<Marketplace, string> = {
+  mercadolivre: 'Mercado Livre',
+  amazon: 'Amazon',
+  aliexpress: 'AliExpress',
+  shopee: 'Shopee',
+}
+
+/** Nome da loja derivado da origem do link, sem inferir conteúdo da página. */
+export function storeFromUrl(url: URL): string | undefined {
+  const site = detectSite(url)
+  return site ? MARKETPLACE_STORE_NAMES[site] : undefined
+}
+
 export function extractSiteId(url: URL): string | null {
   const site = detectSite(url)
   const path = url.pathname

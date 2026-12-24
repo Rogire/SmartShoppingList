@@ -5,7 +5,11 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { createBrowserSession, fetchAuthenticated } from '../src/browser.ts'
+import {
+  createBrowserSession,
+  fetchAuthenticated,
+  fetchWithPersistentBrowser,
+} from '../src/browser.ts'
 import { extractFromHtml } from '../src/extract.ts'
 
 const productHtml = `<!doctype html>
@@ -185,9 +189,75 @@ test(
       assert.ok(second, 'A segunda extração autenticada não retornou o produto.')
       assert.equal(second.finalUrl, `${baseUrl}/product`)
       assert.equal(getLoginAttempts(), 1)
+      assert.equal(
+        session.context
+          .pages()
+          .filter((candidate) => !candidate.isClosed() && candidate.url() !== 'about:blank')
+          .length,
+        1,
+        'A segunda autenticação deve reutilizar a aba em vez de abrir uma nova.',
+      )
       assert.ok(
         requests.some((request) => request === 'GET /product'),
         'O servidor de teste não recebeu as requisições esperadas.',
+      )
+    } finally {
+      await session.close()
+      server.closeAllConnections()
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()))
+      })
+      await rm(profileDir, { recursive: true, force: true })
+    }
+  },
+)
+
+test(
+  'persistent browser leaves an open login page untouched instead of re-navigating',
+  { skip: process.env.RUN_BROWSER_TESTS !== '1' },
+  async () => {
+    const { server, requests } = createTestServer()
+    const profileDir = await mkdtemp(join(tmpdir(), 'smart-shop-list-browser-'))
+
+    await new Promise<void>((resolve, reject) => {
+      server.listen(0, '127.0.0.1', resolve)
+      server.once('error', reject)
+    })
+
+    const address = server.address()
+    if (!address || typeof address === 'string') {
+      throw new Error('Não foi possível obter a porta do servidor de teste.')
+    }
+
+    const baseUrl = `http://127.0.0.1:${address.port}`
+    const session = await createBrowserSession({
+      headless: true,
+      userDataDir: profileDir,
+    })
+
+    try {
+      const page = await session.context.newPage()
+      session.page = page
+      await page.goto(`${baseUrl}/login`)
+
+      const productRequestsBefore = requests.filter(
+        (request) => request === 'GET /product',
+      ).length
+      const result = await fetchWithPersistentBrowser(
+        session,
+        new URL(`${baseUrl}/product`),
+      )
+
+      assert.equal(
+        new URL(result.finalUrl).pathname,
+        '/login',
+        'A aba de login não deve ser re-navegada para o produto.',
+      )
+      assert.match(result.html, /Faça login/)
+      assert.equal(
+        requests.filter((request) => request === 'GET /product').length,
+        productRequestsBefore,
+        'A navegação para o produto não deveria ter sido feita.',
       )
     } finally {
       await session.close()

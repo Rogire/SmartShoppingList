@@ -12,6 +12,8 @@ export type ExtractionReason =
   | 'no_price'
   | 'blocked'
   | 'browser_unavailable'
+  | 'login_required'
+  | 'captcha'
 
 export interface ExtractedProduct {
   title: string

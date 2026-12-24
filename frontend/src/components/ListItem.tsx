@@ -1,6 +1,7 @@
 import type { ShoppingItem } from '../types/types'
 import ProductImage from './ProductImage'
 import { formatBRL, formatRelativeTime } from '../lib/format'
+import { storeFromUrl } from '../lib/extract'
 
 interface ListItemProps {
   item: ShoppingItem
@@ -8,6 +9,10 @@ interface ListItemProps {
 }
 
 export default function ListItem({ item, onRemove }: ListItemProps) {
+  // A loja é derivada do link, não da página; isso mantém o ListItem coerente
+  // com o que foi informado na extração e para itens antigos.
+  const store = item.url ? storeFromUrl(item.url) ?? item.store : item.store
+
   return (
     <li className={`ListItem${onRemove ? ' ListItem--removable' : ''}`}>
       <ProductImage
@@ -30,7 +35,7 @@ export default function ListItem({ item, onRemove }: ListItemProps) {
           <span className="ListItem-title">{item.title}</span>
         )}
         <span className="ListItem-store">
-          {item.store || 'Loja não informada'}
+          {store || 'Loja não informada'}
         </span>
       </div>
       <div className="ListItem-meta">

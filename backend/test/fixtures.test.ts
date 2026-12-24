@@ -54,18 +54,18 @@ const cases: FixtureCase[] = [
   },
 ]
 
+const loadingHtml = '<html><body><p>Página em carregamento</p></body></html>'
+
 for (const fixture of cases) {
-  test(`${fixture.name}: extracts the product from static HTML and canonicalizes the URL`, async () => {
+  test(`${fixture.name}: extracts the product from the headless browser and canonicalizes the URL`, async () => {
     const html = readFileSync(
       join(import.meta.dirname, 'fixtures', fixture.file),
       'utf8',
     )
 
     const result = await extractWithFallback(fixture.url, {
-      fetchHtml: async () => ({ html, finalUrl: fixture.url }),
-      browserFetch: async () => {
-        throw new Error('the browser must not be used for static HTML')
-      },
+      fetchHtml: async () => ({ html: loadingHtml, finalUrl: fixture.url }),
+      browserFetch: async () => ({ html, finalUrl: fixture.url }),
     })
 
     assert.equal(result.status, 'success')
@@ -75,6 +75,10 @@ for (const fixture of cases) {
     assert.equal(result.product.price, fixture.price)
     assert.equal(result.product.currency, 'BRL')
     assert.equal(result.product.imageUrl, fixture.imageUrl)
+    assert.ok(
+      result.warnings.some((warning) => /navegador/i.test(warning)),
+      'the browser result should be used first',
+    )
 
     assert.ok(result.canonicalUrl)
     assert.equal(
@@ -83,5 +87,29 @@ for (const fixture of cases) {
       'canonical URL should not keep tracking parameters',
     )
     assert.equal(result.canonicalUrl?.includes('?th='), false)
+  })
+
+  test(`${fixture.name}: falls back to static HTML when the browser is unavailable`, async () => {
+    const html = readFileSync(
+      join(import.meta.dirname, 'fixtures', fixture.file),
+      'utf8',
+    )
+
+    const result = await extractWithFallback(fixture.url, {
+      fetchHtml: async () => ({ html, finalUrl: fixture.url }),
+      browserFetch: async () => {
+        throw new Error('the browser is unavailable')
+      },
+    })
+
+    assert.equal(result.status, 'success')
+    assert.equal(result.site, fixture.site)
+    assert.ok(result.product)
+    assert.equal(result.product.title, fixture.title)
+    assert.equal(result.product.price, fixture.price)
+    assert.ok(
+      result.warnings.some((warning) => /fallback do navegador/i.test(warning)),
+      'the static fallback should be reported',
+    )
   })
 }

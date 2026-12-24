@@ -3,9 +3,14 @@ import * as cheerio from 'cheerio'
 import { parsePrice } from './price.ts'
 import { safeHttpUrl } from './url.ts'
 import { fetchStaticHtml, fetchWithBrowser, type FetchHtml, type FetchedHtml } from './fetch.ts'
-import { extractFromSite } from './sites.ts'
+import { extractFromSite, storeFromUrl } from './sites.ts'
 import { canonicalizeUrl } from './canonical.ts'
-import { isVerificationPage } from './verification.ts'
+import {
+  classifyPage,
+  isVerificationPage,
+  looksLikeChallengePage,
+  type PageKind,
+} from './verification.ts'
 import type {
   Candidate,
   ExtractionResult,
@@ -455,10 +460,23 @@ export function extractFromHtml(
   const jsonLd = extractFromJsonLd(html, baseUrl)
   const meta = extractFromMeta(html, baseUrl)
   const selectors = extractFromSelectors(html, baseUrl)
+  const candidates = [siteCandidate, jsonLd, meta, selectors].filter(
+    (candidate): candidate is Candidate => candidate !== null,
+  )
+
+  // A loja é definida pela origem do link, não por texto/marca da página.
+  // Isso evita que, por exemplo, o campo "Marca: PNY" seja exibido como loja.
+  let urlStore: string | undefined
+  try {
+    urlStore = storeFromUrl(new URL(baseUrl))
+  } catch {
+    urlStore = undefined
+  }
+
   return mergeCandidates(
-    [siteCandidate, jsonLd, meta, selectors].filter(
-      (candidate): candidate is Candidate => candidate !== null,
-    ),
+    urlStore
+      ? candidates.map((candidate) => ({ ...candidate, store: urlStore }))
+      : candidates,
   )
 }
 
@@ -534,7 +552,7 @@ function looksLikeBlocked(html: string): boolean {
     .toLowerCase()
 
   return (
-    /just a moment|verify you are human|verifique sua conta|confirme sua conta|erro de tráfego|erro de trafego|tráfego anormal|traffic error|access denied|error 403|captcha|automation.*blocked|please enable javascript/i.test(
+    /just a moment|verify you are human|verifique sua conta|confirme sua conta|erro de tráfego|erro de trafego|tráfego anormal|traffic error|access denied|error accessing this page|hubo un error accediendo a esta pagina|erro ao acessar esta pagina|error 403|captcha|automation.*blocked|please enable javascript/i.test(
       text,
     )
   )
@@ -544,11 +562,62 @@ export interface ExtractWithFallbackOptions {
   fetchHtml?: FetchHtml
   browserFetch?: FetchHtml
   useBrowser?: boolean
-  authenticate?: (url: URL) => Promise<FetchedHtml | null>
+  authenticate?: (url: URL) => Promise<FetchedHtml | AuthenticationOutcome | null>
 }
 
 const LOGIN_REQUIRED_MESSAGE =
   'Faça login na plataforma para continuar. Abra a janela do navegador e confirme o login; depois tente novamente.'
+
+const CAPTCHA_REQUIRED_MESSAGE =
+  'O site exibiu uma verificação anti-bot (captcha). Complete a captcha na janela do navegador e tente novamente; se não resolver, aguarde alguns minutos.'
+
+interface AuthenticationOutcome extends FetchedHtml {
+  status?:
+    | 'success'
+    | 'requires_login'
+    | 'captcha'
+    | 'blocked'
+    | 'timeout'
+    | 'error'
+  pageKind?: PageKind
+  error?: string
+}
+
+interface HtmlAttempt {
+  fetched: FetchedHtml
+  product: ExtractedProduct | null
+  verification: boolean
+  blocked: boolean
+  classification: PageKind
+}
+
+function inspectHtml(
+  value: FetchedHtml | string,
+  fallback: URL,
+): HtmlAttempt {
+  const fetched = normalizeFetchedHtml(value, fallback)
+  const classification = classifyPage(fetched.html, fetched.finalUrl).kind
+
+  return {
+    fetched,
+    product: extractFromHtml(fetched.html, fetched.finalUrl),
+    verification: isVerificationPage(fetched.html, fetched.finalUrl),
+    blocked: looksLikeBlocked(fetched.html),
+    classification,
+  }
+}
+
+function looksLikeChallengeAttempt(
+  attempt: HtmlAttempt | null | undefined,
+): boolean {
+  return Boolean(
+    attempt &&
+      (attempt.verification ||
+        attempt.classification === 'login' ||
+        attempt.classification === 'captcha' ||
+        looksLikeChallengePage(attempt.fetched.html, attempt.fetched.finalUrl)),
+  )
+}
 
 export async function extractWithFallback(
   url: string,
@@ -563,50 +632,59 @@ export async function extractWithFallback(
     )
   }
 
-  const fetchHtml = options.fetchHtml ?? fetchStaticHtml
+  const staticFetch = options.fetchHtml ?? fetchStaticHtml
   const browserFetch = options.browserFetch ?? fetchWithBrowser
-
-  let staticHtml: FetchedHtml | null = null
-  try {
-    staticHtml = normalizeFetchedHtml(await fetchHtml(safe), safe)
-  } catch {
-    staticHtml = null
-  }
-
-  const staticProduct = staticHtml
-    ? extractFromHtml(staticHtml.html, staticHtml.finalUrl)
-    : null
-
-  if (staticProduct) {
-    return successResult(staticProduct, staticHtml, [])
-  }
-
+  const browserEnabled = options.useBrowser !== false
   const warnings: string[] = []
-  let staticBlocked = false
 
-  if (!staticHtml) {
-    warnings.push('Fetch estático falhou; tentando navegador.')
-  } else if (isVerificationPage(staticHtml.html, staticHtml.finalUrl)) {
-    staticBlocked = true
-    warnings.push(
-      'Página estática é de verificação/login; tentando navegador autenticado.',
-    )
-  } else if (looksLikeBlocked(staticHtml.html)) {
-    staticBlocked = true
-    warnings.push(
-      'Página estática parece de verificação/bloqueio; tentando navegador.',
-    )
-  } else {
-    warnings.push('HTML estático não trouxe preço; tentando navegador.')
+  let browser: HtmlAttempt | null = null
+  let staticHtml: HtmlAttempt | null = null
+  let browserFailure: string | null = null
+  let staticFailure: string | null = null
+
+  if (browserEnabled) {
+    try {
+      browser = inspectHtml(await browserFetch(safe), safe)
+    } catch (error) {
+      browserFailure = error instanceof Error ? error.message : String(error)
+      warnings.push(
+        `Navegador indisponível ou não conseguiu carregar a página: ${browserFailure}`,
+      )
+    }
+
+    if (browser?.product) {
+      return successResult(browser.product, browser.fetched, [
+        ...warnings,
+        'Preço obtido com navegador renderizado.',
+      ])
+    }
+
+    warnings.push('Tentando o HTML estático como fallback.')
   }
 
-  if (options.useBrowser === false) {
-    if (staticBlocked && staticHtml) {
+  try {
+    staticHtml = inspectHtml(await staticFetch(safe), safe)
+  } catch (error) {
+    staticFailure = error instanceof Error ? error.message : String(error)
+    warnings.push(`Fetch estático falhou: ${staticFailure}`)
+  }
+
+  if (staticHtml?.product) {
+    return successResult(staticHtml.product, staticHtml.fetched, [
+      ...warnings,
+      browserEnabled
+        ? 'Preço obtido pelo HTML estático (fallback do navegador).'
+        : 'Preço obtido pelo HTML informado.',
+    ])
+  }
+
+  if (!browserEnabled) {
+    if (staticHtml?.verification || staticHtml?.blocked) {
       return failedResult(
         'blocked',
         'blocked',
         'A página bloqueou a leitura automática ou exigiu verificação.',
-        staticHtml,
+        staticHtml.fetched,
         warnings,
       )
     }
@@ -616,7 +694,7 @@ export async function extractWithFallback(
         'failed',
         'no_price',
         'Não foi possível localizar o preço no HTML informado.',
-        staticHtml,
+        staticHtml.fetched,
         warnings,
       )
     }
@@ -630,11 +708,11 @@ export async function extractWithFallback(
     )
   }
 
+  let authenticated: AuthenticationOutcome | null = null
   let authenticationTried = false
   let authenticationFailed = false
-  let authenticated: FetchedHtml | null = null
 
-  const attemptAuthentication = async (): Promise<FetchedHtml | null> => {
+  const attemptAuthentication = async (): Promise<AuthenticationOutcome | null> => {
     if (!options.authenticate || authenticationTried) return authenticated
     authenticationTried = true
 
@@ -647,20 +725,32 @@ export async function extractWithFallback(
           error instanceof Error ? error.message : String(error)
         }`,
       )
-      return null
     }
 
     return authenticated
   }
 
-  if (
-    isVerificationPage(staticHtml?.html ?? '', staticHtml?.finalUrl ?? '') &&
-    options.authenticate
-  ) {
+  const resolvePageKind = (
+    value?: AuthenticationOutcome | null,
+    fallback?: FetchedHtml | null,
+  ): PageKind => {
+    if (value?.pageKind) return value.pageKind
+    if (value) return classifyPage(value.html, value.finalUrl).kind
+    if (fallback) return classifyPage(fallback.html, fallback.finalUrl).kind
+    return 'unknown'
+  }
+
+  const needsLogin =
+    looksLikeChallengeAttempt(browser) ||
+    looksLikeChallengeAttempt(staticHtml)
+
+  if (needsLogin) {
     const result = await attemptAuthentication()
 
     if (result) {
       const product = extractFromHtml(result.html, result.finalUrl)
+      const kind =
+        result.pageKind ?? classifyPage(result.html, result.finalUrl).kind
 
       if (product) {
         return successResult(product, result, [
@@ -669,19 +759,55 @@ export async function extractWithFallback(
         ])
       }
 
-      if (isVerificationPage(result.html, result.finalUrl)) {
+      if (kind === 'captcha' || result.status === 'captcha') {
+        return failedResult(
+          'blocked',
+          'captcha',
+          CAPTCHA_REQUIRED_MESSAGE,
+          result,
+          [
+            ...warnings,
+            'O navegador ficou em uma página de captcha após tentar autenticar.',
+          ],
+        )
+      }
+
+      if (kind === 'blocked' || result.status === 'blocked') {
+        return failedResult(
+          'blocked',
+          'blocked',
+          'A página continuou bloqueada após tentar autenticar.',
+          result,
+          [...warnings, 'O navegador retornou uma página de bloqueio.'],
+        )
+      }
+
+      if (kind === 'login' || result.status === 'requires_login') {
         return failedResult(
           'requires_login',
           'login_required',
           LOGIN_REQUIRED_MESSAGE,
+          result,
+          [
+            ...warnings,
+            'O navegador continuou na página de login/autenticação.',
+          ],
+        )
+      }
+
+      if (result.status === 'error') {
+        return failedResult(
+          'failed',
+          'browser_unavailable',
+          result.error ?? 'Não foi possível concluir a autenticação no navegador.',
           result,
           warnings,
         )
       }
 
       return failedResult(
-        'blocked',
-        'blocked',
+        'failed',
+        'no_price',
         'A página de autenticação não trouxe o preço do anúncio.',
         result,
         warnings,
@@ -693,115 +819,110 @@ export async function extractWithFallback(
         'failed',
         'browser_unavailable',
         'Não foi possível abrir o navegador para login. Verifique se ele está disponível e tente novamente.',
-        staticHtml,
+        browser?.fetched ?? staticHtml?.fetched,
         warnings,
       )
     }
 
-    return failedResult(
-      'requires_login',
-      'login_required',
-      LOGIN_REQUIRED_MESSAGE,
-      staticHtml,
-      warnings,
-    )
-  }
+    const fallback = browser?.fetched ?? staticHtml?.fetched
+    const kind = resolvePageKind(null, fallback)
 
-  try {
-    const browserHtml = normalizeFetchedHtml(await browserFetch(safe), safe)
-    const browserProduct = extractFromHtml(
-      browserHtml.html,
-      browserHtml.finalUrl,
-    )
-
-    if (browserProduct) {
-      return successResult(browserProduct, browserHtml, [
-        ...warnings,
-        'Preço obtido com navegador renderizado.',
-      ])
+    if (kind === 'captcha') {
+      return failedResult(
+        'blocked',
+        'captcha',
+        CAPTCHA_REQUIRED_MESSAGE,
+        fallback,
+        [
+          ...warnings,
+          'A página ficou em captcha mesmo sem autenticação concluída.',
+        ],
+      )
     }
 
-    if (isVerificationPage(browserHtml.html, browserHtml.finalUrl)) {
-      if (!options.authenticate) {
-        return failedResult(
-          'blocked',
-          'blocked',
-          'A página bloqueou a leitura automática ou exigiu verificação.',
-          browserHtml,
-          [...warnings, 'O navegador também retornou uma página de verificação/bloqueio.'],
-        )
-      }
-
-      const result = await attemptAuthentication()
-
-      if (result) {
-        const product = extractFromHtml(result.html, result.finalUrl)
-
-        if (product) {
-          return successResult(product, result, [
-            ...warnings,
-            'Preço obtido após login/autenticação.',
-          ])
-        }
-
-        if (isVerificationPage(result.html, result.finalUrl)) {
-          return failedResult(
-            'requires_login',
-            'login_required',
-            LOGIN_REQUIRED_MESSAGE,
-            result,
-            [...warnings, 'O navegador continuou na página de verificação após o login.'],
-          )
-        }
-
-        return failedResult(
-          'blocked',
-          'blocked',
-          'A página de autenticação não trouxe o preço do anúncio.',
-          result,
-          [...warnings, 'A página de autenticação não trouxe o preço do anúncio.'],
-        )
-      }
-
-      if (authenticationFailed) {
-        return failedResult(
-          'failed',
-          'browser_unavailable',
-          'Não foi possível abrir o navegador para login. Verifique se ele está disponível e tente novamente.',
-          browserHtml,
-          warnings,
-        )
-      }
-
+    if (kind === 'login') {
       return failedResult(
         'requires_login',
         'login_required',
         LOGIN_REQUIRED_MESSAGE,
-        browserHtml,
-        [...warnings, 'O navegador continuou na página de verificação após o login.'],
+        fallback,
+        [...warnings, 'A página continuou na verificação após o login.'],
       )
     }
 
-    if (looksLikeBlocked(browserHtml.html)) {
+    if (kind === 'blocked') {
       return failedResult(
         'blocked',
         'blocked',
         'A página bloqueou a leitura automática ou exigiu verificação.',
-        browserHtml,
-        [...warnings, 'O navegador também retornou uma página de verificação/bloqueio.'],
+        fallback,
+        [...warnings, 'A página continuou bloqueada após o login.'],
       )
     }
-  } catch {
-    warnings.push('Navegador indisponível ou não conseguiu carregar a página.')
+
+    return failedResult(
+      'failed',
+      'no_price',
+      'Não foi possível localizar o preço na página após autenticar.',
+      fallback,
+      [...warnings, 'A página continuou sem o preço do anúncio.'],
+    )
   }
 
-  if (staticBlocked && staticHtml) {
+  const finalAttempt = browser?.fetched ? browser : staticHtml
+
+  if (finalAttempt) {
+    if (finalAttempt.classification === 'captcha') {
+      return failedResult(
+        'blocked',
+        'captcha',
+        CAPTCHA_REQUIRED_MESSAGE,
+        finalAttempt.fetched,
+        [...warnings, 'A página continuou em captcha após a tentativa de leitura.'],
+      )
+    }
+
+    if (finalAttempt.classification === 'login') {
+      return failedResult(
+        'requires_login',
+        'login_required',
+        LOGIN_REQUIRED_MESSAGE,
+        finalAttempt.fetched,
+        [...warnings, 'A página continuou na verificação após a tentativa de leitura.'],
+      )
+    }
+
+    if (finalAttempt.classification === 'blocked') {
+      return failedResult(
+        'blocked',
+        'blocked',
+        'A página bloqueou a leitura automática ou exigiu verificação.',
+        finalAttempt.fetched,
+        [...warnings, 'A página continuou bloqueada.'],
+      )
+    }
+  }
+
+  if (browser?.verification || staticHtml?.verification) {
     return failedResult(
       'blocked',
       'blocked',
       'A página bloqueou a leitura automática ou exigiu verificação.',
-      staticHtml,
-      warnings,
+      browser?.fetched ?? staticHtml?.fetched,
+      [...warnings, 'O navegador retornou uma página de verificação/bloqueio.'],
+    )
+  }
+
+  if (browser?.blocked || staticHtml?.blocked) {
+    return failedResult(
+      'blocked',
+      'blocked',
+      'A página bloqueou a leitura automática ou exigiu verificação.',
+      browser?.fetched ?? staticHtml?.fetched,
+      [
+        ...warnings,
+        'O navegador também retornou uma página de verificação/bloqueio.',
+      ],
     )
   }
 
@@ -809,8 +930,18 @@ export async function extractWithFallback(
     return failedResult(
       'failed',
       'no_price',
-      'Não foi possível localizar o preço no HTML informado.',
-      staticHtml,
+      'Não foi possível localizar o preço na página.',
+      staticHtml.fetched,
+      warnings,
+    )
+  }
+
+  if (browser) {
+    return failedResult(
+      'failed',
+      'no_price',
+      'Não foi possível localizar o preço na página.',
+      browser.fetched,
       warnings,
     )
   }
@@ -824,10 +955,22 @@ export async function extractWithFallback(
   )
 }
 
+export function buildExtractOptions(
+  fetchHtml: FetchHtml,
+  options: Omit<ExtractWithFallbackOptions, 'fetchHtml'> = {},
+): ExtractWithFallbackOptions {
+  return {
+    fetchHtml,
+    browserFetch: fetchWithBrowser,
+    ...options,
+  }
+}
+
 export async function extractFromUrl(
   url: string,
   fetchHtml: FetchHtml = fetchStaticHtml,
+  options: Omit<ExtractWithFallbackOptions, 'fetchHtml'> = {},
 ): Promise<ExtractedProduct | null> {
-  const result = await extractWithFallback(url, { fetchHtml })
+  const result = await extractWithFallback(url, buildExtractOptions(fetchHtml, options))
   return result.product
 }

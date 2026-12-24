@@ -15,7 +15,9 @@ import type {
   Candidate,
   ExtractionResult,
   ExtractedProduct,
+  ExtractionStrategy,
 } from '../types/types.ts'
+import { strategyFor, recordOutcome } from './policy.ts'
 
 export { canonicalizeUrl }
 
@@ -563,6 +565,12 @@ export interface ExtractWithFallbackOptions {
   browserFetch?: FetchHtml
   useBrowser?: boolean
   authenticate?: (url: URL) => Promise<FetchedHtml | AuthenticationOutcome | null>
+  /**
+   * Ordem da cascata. `undefined` = decidir por site via src/policy.ts
+   * (Mercado Livre/Shopee/AliExpress são browser-first; Amazon e genéricos,
+   * static-first). `static-first` / `browser-first` forçam a ordem.
+   */
+  strategy?: ExtractionStrategy
 }
 
 const LOGIN_REQUIRED_MESSAGE =
